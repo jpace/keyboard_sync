@@ -148,8 +148,8 @@ mod tests {
         let bindings = parse_keymap(xml).unwrap();
         let expected = "\
 CloseContent      ->  (unbound)
-CustomHyprAction  ->  HYPR+F1
-CustomMehAction   ->  MEH+LEFT";
+CustomHyprAction  ->  HYPR + F1
+CustomMehAction   ->  MEH + LEFT";
 
         assert_eq!(format_keymap(&bindings), expected);
     }
