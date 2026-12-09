@@ -33,6 +33,14 @@ impl Stroke {
     pub fn is_meh(&self) -> bool {
         self.ctrl && self.alt && self.shift && !self.meta
     }
+
+    pub fn is_lcsg(&self) -> bool {
+        self.ctrl && !self.alt && self.shift && self.meta
+    }
+
+    pub fn is_lcg(&self) -> bool {
+        self.ctrl && !self.alt && !self.shift && self.meta
+    }
 }
 
 impl fmt::Display for Stroke {
@@ -43,6 +51,10 @@ impl fmt::Display for Stroke {
             parts.push("HYPR");
         } else if self.is_meh() {
             parts.push("MEH");
+        } else if self.is_lcsg() {
+            parts.push("CSG");
+        } else if self.is_lcg() {
+            parts.push("CG");
         } else {
             if self.ctrl {
                 parts.push("Ctrl");
@@ -72,7 +84,7 @@ mod tests {
         let stroke = Stroke::from_intellij("shift meta alt ctrl F1").unwrap();
         assert!(stroke.is_hypr());
         assert!(!stroke.is_meh());
-        assert_eq!(stroke.to_string(), "HYPR+F1");
+        assert_eq!(stroke.to_string(), "HYPR + F1");
     }
 
     #[test]
@@ -80,7 +92,7 @@ mod tests {
         let stroke = Stroke::from_intellij("ctrl alt shift LEFT").unwrap();
         assert!(stroke.is_meh());
         assert!(!stroke.is_hypr());
-        assert_eq!(stroke.to_string(), "MEH+LEFT");
+        assert_eq!(stroke.to_string(), "MEH + LEFT");
     }
 
     #[test]
@@ -88,7 +100,7 @@ mod tests {
         let chord = Stroke::from_intellij("ctrl L").unwrap();
         let plain = Stroke::from_intellij("COMMA").unwrap();
 
-        assert_eq!(chord.to_string(), "Ctrl+L");
+        assert_eq!(chord.to_string(), "Ctrl + L");
         assert_eq!(plain.to_string(), "COMMA");
     }
 
