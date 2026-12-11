@@ -87,6 +87,28 @@ pub fn format_keymap(bindings: &[KeyBinding]) -> String {
         .max()
         .unwrap_or(0);
 
+    let all_keys: Vec<String> = bindings
+        .iter()
+        .map(|b| {
+            if b.shortcuts.is_empty() {
+                String::from("(unbound)")
+            } else {
+                b.shortcuts
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            }
+        }
+        )
+        .collect::<Vec<_>>();
+
+    let max_width2 = all_keys
+        .iter()
+        .map(|b| b.len())
+        .max()
+        .unwrap_or(0);
+
     bindings
         .iter()
         .map(|b| {
@@ -99,7 +121,7 @@ pub fn format_keymap(bindings: &[KeyBinding]) -> String {
                     .collect::<Vec<_>>()
                     .join(" | ")
             };
-            format!("{:<width$}  ->  {}", b.action_id, keys, width = max_width)
+            format!("{:<width$} ->  {}", keys, b.action_id, width = max_width2)
         })
         .collect::<Vec<_>>()
         .join("\n")
