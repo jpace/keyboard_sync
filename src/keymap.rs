@@ -23,6 +23,20 @@ pub struct KeyBinding {
     pub shortcuts: Vec<Shortcut>,
 }
 
+impl KeyBinding {
+    pub fn format_shortcuts(&self) -> String {
+        if self.shortcuts.is_empty() {
+            String::from("(unbound)")
+        } else {
+            self.shortcuts
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        }
+    }
+}
+
 fn parse_action(node: Node) -> Option<KeyBinding> {
     let id = node.attribute("id")?;
 
@@ -81,34 +95,8 @@ pub fn apply_options(
 }
 
 pub fn format_keymap(bindings: &[KeyBinding]) -> String {
-    let max_width = bindings
-        .iter()
-        .map(|b| b.action_id.len())
-        .max()
-        .unwrap_or(0);
-
-    let all_keys: Vec<String> = bindings
-        .iter()
-        .map(|b| {
-            if b.shortcuts.is_empty() {
-                String::from("(unbound)")
-            } else {
-                b.shortcuts
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" | ")
-            }
-        }
-        )
-        .collect::<Vec<_>>();
-
-    let max_width2 = all_keys
-        .iter()
-        .map(|b| b.len())
-        .max()
-        .unwrap_or(0);
-
+    let all_keys: Vec<String> = bindings.iter().map(|b| b.format_shortcuts()).collect();
+    let max_width = all_keys.iter().map(|b| b.len()).max().unwrap_or(0);
     bindings
         .iter()
         .map(|b| {
@@ -121,7 +109,7 @@ pub fn format_keymap(bindings: &[KeyBinding]) -> String {
                     .collect::<Vec<_>>()
                     .join(" | ")
             };
-            format!("{:<width$} ->  {}", keys, b.action_id, width = max_width2)
+            format!("{:<width$} ->  {}", keys, b.action_id, width = max_width)
         })
         .collect::<Vec<_>>()
         .join("\n")
