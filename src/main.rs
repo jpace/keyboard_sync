@@ -1,5 +1,7 @@
 mod keymap;
 mod stroke;
+mod via;
+mod qmk;
 
 use clap::Parser;
 use keymap::{
@@ -9,6 +11,7 @@ use keymap::{
 };
 use std::fs;
 use std::path::PathBuf;
+use crate::keymap::format_grouped;
 
 #[derive(Parser)]
 #[command(name = "kbd_sync", about = "Parse and format IntelliJ keymap XML files")]
@@ -33,6 +36,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bindings = parse_keymap(&xml)?;
     let bindings = apply_options(bindings, cli.hide_unbound, cli.sort_by_key);
 
-    println!("{}", format_keymap(&bindings));
+    println!("{}", format_grouped(&bindings));
     Ok(())
 }

@@ -1,6 +1,7 @@
 use crate::stroke::Stroke;
 use roxmltree::{Document, Node};
 use std::fmt;
+use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Shortcut {
@@ -61,6 +62,60 @@ fn parse_action(node: Node) -> Option<KeyBinding> {
     })
 }
 
+pub fn format_grouped(bindings: &[KeyBinding]) -> String {
+    let mut chord_groups: BTreeMap<String, Vec<(String, &str)>> = BTreeMap::new();
+    let mut singles: Vec<(String, &str)> = Vec::new();
+
+    for binding in bindings {
+        if binding.shortcuts.is_empty() {
+            singles.push((String::from("(unbound)"), &binding.action_id));
+            continue;
+        }
+
+        for shortcut in &binding.shortcuts {
+            match shortcut {
+                Shortcut::Single(stroke) => {
+                    singles.push((stroke.to_string(), &binding.action_id));
+                }
+                Shortcut::Chord(first, second) => {
+                    chord_groups
+                        .entry(first.to_string())
+                        .or_default()
+                        .push((second.to_string(), &binding.action_id));
+                }
+            }
+        }
+    }
+
+    let mut sections = Vec::new();
+
+    for (prefix, mut entries) in chord_groups {
+        entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+        let max_second = entries.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
+
+        let lines: Vec<String> = entries
+            .iter()
+            .map(|(second, action)| format!("  {:<width$}  ->  {}", second, humanize_action_id(action), width = max_second))
+            .collect();
+
+        sections.push(format!("{prefix}:\n{}", lines.join("\n")));
+    }
+
+    if !singles.is_empty() {
+        singles.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+        let max_single = singles.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
+
+        let lines: Vec<String> = singles
+            .iter()
+            .map(|(key, action)| format!("{:<width$}  ->  {}", key, humanize_action_id(action), width = max_single))
+            .collect();
+
+        sections.push(lines.join("\n"));
+    }
+
+    sections.join("\n\n")
+}
+
 pub fn parse_keymap(xml: &str) -> Result<Vec<KeyBinding>, roxmltree::Error> {
     let doc = Document::parse(xml)?;
 
@@ -115,6 +170,27 @@ pub fn format_keymap(bindings: &[KeyBinding]) -> String {
         .join("\n")
 }
 
+fn humanize_action_id(id: &str) -> String {
+    // Strip plugin package prefixes like "com.kiwicom.flipcomma.FlipCommaAction" -> "FlipCommaAction"
+    let short_name = id.rsplit('.').next().unwrap_or(id);
+
+    let mut out = String::with_capacity(short_name.len() + 8);
+    let mut prev_was_lower = false;
+
+    for ch in short_name.chars() {
+        if prev_was_lower && ch.is_uppercase() {
+            out.push(' ');
+            for lower in ch.to_lowercase() {
+                out.push(lower);
+            }
+        } else {
+            out.push(ch);
+        }
+        prev_was_lower = ch.is_lowercase();
+    }
+
+    out
+}
 
 #[cfg(test)]
 mod tests {
@@ -157,10 +233,47 @@ mod tests {
 
         let bindings = parse_keymap(xml).unwrap();
         let expected = "\
-CloseContent      ->  (unbound)
-CustomHyprAction  ->  HYPR + F1
-CustomMehAction   ->  MEH + LEFT";
+(unbound)  ->  CloseContent
+HYPR + F1  ->  CustomHyprAction
+MEH + LEFT ->  CustomMehAction";
 
         assert_eq!(format_keymap(&bindings), expected);
+    }
+
+    #[test]
+    fn groups_chords_under_prefix_header() {
+        let xml = r#"
+        <keymap version="1" name="test" parent="$default">
+          <action id="RunClass">
+            <keyboard-shortcut first-keystroke="ctrl alt meta l" second-keystroke="t" />
+          </action>
+          <action id="DebugClass">
+            <keyboard-shortcut first-keystroke="ctrl alt meta l" second-keystroke="d" />
+          </action>
+          <action id="EditorDeleteLine">
+            <keyboard-shortcut first-keystroke="ctrl Y" />
+          </action>LL
+        </keymap>
+        "#;
+
+        let bindings = parse_keymap(xml).unwrap();
+        let output = format_grouped(&bindings);
+
+        println!("output:   {output}");
+
+        assert!(output.contains("Ctrl + Alt + Meta + l:\n  d  ->  Debug class\n  t  ->  Run class"));
+        assert!(output.contains("Ctrl + Y  ->  Editor delete line"));
+    }
+
+    #[test]
+    fn humanizes_camel_case_action_ids() {
+        assert_eq!(
+            humanize_action_id("EditorDeleteToWordStart"),
+            "Editor delete to word start"
+        );
+        assert_eq!(
+            humanize_action_id("com.kiwicom.flipcomma.FlipCommaAction"),
+            "Flip comma action"
+        );
     }
 }
