@@ -40,10 +40,18 @@ fn split_wrapper(code: &str) -> Option<(&str, &str)> {
 }
 
 fn translate_basic_keycode(code: &str) -> String {
-    match code {
-        // Letters & numbers (KC_A -> A, KC_1 -> 1)
-        _ if code.len() == 4 && code.starts_with("KC_") => code[3..].to_string(),
+    if let Some(rest) = code.strip_prefix("KC_") {
+        if rest.len() == 1 || rest.starts_with('F') {
+            return rest.to_string(); // "KC_A" -> "A", "KC_F12" -> "F12"
+        }
+        if let Some(digit) = rest.strip_prefix('P') {
+            if digit.len() == 1 && digit.chars().all(|c| c.is_ascii_digit()) {
+                return format!("Num{digit}"); // "KC_P7" -> "Num7"
+            }
+        }
+    }
 
+    match code {
         // Punctuation
         "KC_COMM" => ",".into(),
         "KC_DOT" => ".".into(),

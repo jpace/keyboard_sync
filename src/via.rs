@@ -1,6 +1,28 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use crate::qmk::translate_qmk;
+
+pub fn format_via_layout(layout: &ViaLayout) -> String {
+    let mut sections = Vec::new();
+
+    for (layer_idx, layer) in layout.layers.iter().enumerate() {
+        let keys: Vec<String> = layer
+            .iter()
+            .enumerate()
+            .filter(|(_, raw)| *raw != "KC_TRNS" && *raw != "KC_NO")
+            .map(|(key_idx, raw)| format!("[{:>3}] {}", key_idx, translate_qmk(raw)))
+            .collect();
+
+        sections.push(format!(
+            "=== Layer {layer_idx} ({} active keys) ===\n{}",
+            keys.len(),
+            keys.join("\n")
+        ));
+    }
+
+    sections.join("\n\n")
+}
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -67,5 +89,12 @@ mod tests {
                 .collect();
             println!("Layer {i}: {} active keys -> {:?}", active.len(), active);
         }
+    }
+
+    #[test]
+    fn formats_real_c979_layers() {
+        let json = include_str!("../testdata/cloud_nine_c979_ergopro.layout.json");
+        let layout = parse_via_layout(json).unwrap();
+        println!("{}", format_via_layout(&layout));
     }
 }
