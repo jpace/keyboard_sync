@@ -25,7 +25,8 @@ pub fn format_via_layout(layout: &ViaLayout) -> String {
 }
 
 const C979_COLS: usize = 16;
-const C979_LEFT_COLS: usize = 8;
+const C979_HALF_COLS: usize = 8;
+const C979_NAV_CLUSTER_COLS: usize = 4;
 
 pub fn format_layer_grid(layer: &[String], cols: usize) -> String {
     let translated: Vec<String> = layer
@@ -94,44 +95,22 @@ pub fn format_all_grids(layout: &ViaLayout, cols: usize) -> String {
         .join("\n\n")
 }
 
-fn render_grid_orig(cells: &[String], cols: usize, width: usize) -> String {
-    let rows: Vec<&[String]> = cells.chunks(cols).collect();
-
-    // If this is a 12-row split matrix (6 left rows + 6 right rows), stitch halves side-by-side
-    if rows.len() == 12 && cols >= C979_LEFT_COLS {
-        return rows[..6]
-            .iter()
-            .zip(rows[6..].iter())
-            .enumerate()
-            .map(|(row_idx, (left, right))| {
-                let left_str = format_row_cells(&left[..C979_LEFT_COLS], width);
-                let right_str = format_row_cells(right, width);
-                format!("Row {row_idx}: {left_str}  ║  {right_str}")
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-    }
-
-    // Fallback for non-split matrices
-    rows.iter()
-        .enumerate()
-        .map(|(row_idx, row)| format!("Row {row_idx:2}: {}", format_row_cells(row, width)))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn render_grid(cells: &[String], cols: usize, width: usize) -> String {
     let rows: Vec<&[String]> = cells.chunks(cols).collect();
 
-    if rows.len() >= 13 && cols >= C979_LEFT_COLS {
+    let nav_end = C979_HALF_COLS + C979_NAV_CLUSTER_COLS;
+
+    if rows.len() >= 13 && cols == C979_COLS {
         return rows[..6]
             .iter()
             .zip(rows[7..13].iter())
             .enumerate()
             .map(|(row_idx, (left, right))| {
-                let left_str = format_row_cells(&left[..C979_LEFT_COLS], width);
-                let right_str = format_row_cells(right, width);
-                format!("Row {row_idx}: {left_str}  ║  {right_str}")
+                let left_str = format_row_cells(&left[..C979_HALF_COLS], width);
+                let center_str = format_row_cells(&right[0..C979_HALF_COLS], width);
+                let nav_cluster_str = format_row_cells(&right[C979_HALF_COLS..nav_end], width);
+                let numpad_str = format_row_cells(&right[nav_end..], width);
+                format!("Row {row_idx}: {left_str}  ║  {center_str}  ║  {nav_cluster_str}  ║  {numpad_str}")
             })
             .collect::<Vec<_>>()
             .join("\n");
