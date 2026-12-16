@@ -2,6 +2,7 @@ mod keymap;
 mod stroke;
 mod via;
 mod qmk;
+mod keychron;
 
 use clap::Parser;
 use keymap::{
