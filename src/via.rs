@@ -74,14 +74,12 @@ pub fn format_all_grids(layout: &ViaLayout, cols: usize) -> String {
         })
         .collect();
 
-    // let shared_width = translated_layers
-    //     .iter()
-    //     .flatten()
-    //     .map(|s| s.chars().count())
-    //     .max()
-    //     .unwrap_or(3);
-
-    let shared_width = 12;
+    let shared_width = translated_layers
+        .iter()
+        .flatten()
+        .map(|s| s.chars().count())
+        .max()
+        .unwrap_or(3);
 
     translated_layers
         .iter()
