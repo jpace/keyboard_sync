@@ -95,7 +95,7 @@ pub fn format_grouped(bindings: &[KeyBinding]) -> String {
 
         let lines: Vec<String> = entries
             .iter()
-            .map(|(second, action)| format!("  {:<width$}  ->  {}", second, humanize_action_id(action), width = max_second))
+            .map(|(second, action)| format!("  {:<width$}  ->  {}", second, readable_action_id(action), width = max_second))
             .collect();
 
         sections.push(format!("{prefix}:\n{}", lines.join("\n")));
@@ -107,7 +107,7 @@ pub fn format_grouped(bindings: &[KeyBinding]) -> String {
 
         let lines: Vec<String> = singles
             .iter()
-            .map(|(key, action)| format!("{:<width$}  ->  {}", key, humanize_action_id(action), width = max_single))
+            .map(|(key, action)| format!("{:<width$}  ->  {}", key, readable_action_id(action), width = max_single))
             .collect();
 
         sections.push(lines.join("\n"));
@@ -183,6 +183,28 @@ fn humanize_action_id(id: &str) -> String {
             for lower in ch.to_lowercase() {
                 out.push(lower);
             }
+        } else {
+            out.push(ch);
+        }
+        prev_was_lower = ch.is_lowercase();
+    }
+
+    out
+}
+
+fn readable_action_id(id: &str) -> String {
+    // Strip plugin package prefixes like "com.kiwicom.flipcomma.FlipCommaAction" -> "FlipCommaAction"
+    let mut out = String::with_capacity(id.len() + 8);
+    let mut prev_was_lower = false;
+
+    for ch in id.chars() {
+        if prev_was_lower && ch.is_uppercase() {
+            out.push(' ');
+            for lower in ch.to_lowercase() {
+                out.push(lower);
+            }
+        } else if ch == '.' {
+            out.push_str(" - ");
         } else {
             out.push(ch);
         }
@@ -274,6 +296,18 @@ MEH + LEFT ->  CustomMehAction";
         assert_eq!(
             humanize_action_id("com.kiwicom.flipcomma.FlipCommaAction"),
             "Flip comma action"
+        );
+    }
+
+    #[test]
+    fn readable_action_ids() {
+        assert_eq!(
+            readable_action_id("EditorDeleteToWordStart"),
+            "Editor delete to word start"
+        );
+        assert_eq!(
+            readable_action_id("com.kiwicom.flipcomma.FlipCommaAction"),
+            "com - kiwicom - flipcomma - Flip comma action"
         );
     }
 }

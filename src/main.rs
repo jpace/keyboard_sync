@@ -6,7 +6,6 @@ mod keychron;
 
 use clap::Parser;
 use keymap::{
-    format_keymap,
     parse_keymap,
     apply_options
 };
