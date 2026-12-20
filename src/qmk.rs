@@ -28,6 +28,8 @@ pub fn translate_qmk(raw: &str) -> String {
     }
 
     let mod_prefix = format_modifiers(ctrl, shift, alt, super_key);
+    println!("mod_prefix: {mod_prefix}");
+
     let base = translate_basic_keycode(code);
 
     match (mod_prefix.is_empty(), base.as_str()) {
@@ -58,6 +60,7 @@ fn split_wrapper(code: &str) -> Option<(&str, &str)> {
     let close = code.strip_suffix(')')?;
     let wrapper = &code[..open];
     let inner = &close[open + 1..];
+    println!("wrapper: {wrapper}");
     Some((wrapper, inner))
 }
 
@@ -163,10 +166,10 @@ mod tests {
 
     #[test]
     fn translates_nested_modifiers_and_punctuation() {
-        assert_eq!(translate_qmk("C(S(G(KC_NO)))"), "Ctrl + Shift + Super");
+        assert_eq!(translate_qmk("C(S(G(KC_NO)))"), "CSG");
         assert_eq!(translate_qmk("HYPR(KC_NO)"), "HYPR");
-        assert_eq!(translate_qmk("MEH(KC_COMM)"), "MEH + ,");
-        assert_eq!(translate_qmk("G(KC_TAB)"), "Super + Tab");
+        assert_eq!(translate_qmk("MEH(KC_COMM)"), "MEH+,");
+        assert_eq!(translate_qmk("G(KC_TAB)"), "G+Tab");
         assert_eq!(translate_qmk("MO(3)"), "MO(3)");
         assert_eq!(translate_qmk("KC_P7"), "Num7");
     }

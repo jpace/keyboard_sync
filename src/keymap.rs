@@ -1,6 +1,7 @@
 use crate::stroke::Stroke;
 use roxmltree::{Document, Node};
 use std::fmt;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -214,6 +215,166 @@ fn readable_action_id(id: &str) -> String {
     out
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
+pub struct KeymapMeta {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
+pub struct KeymapDoc {
+    pub meta: KeymapMeta,
+    pub bindings: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mouse_bindings: BTreeMap<String, Vec<String>>,
+}
+
+pub fn parse_keymap_doc(xml: &str) -> Result<KeymapDoc, roxmltree::Error> {
+    let doc = Document::parse(xml)?;
+    let root = doc.root_element();
+
+    let meta = KeymapMeta {
+        name: root.attribute("name").unwrap_or("custom").to_string(),
+        parent: root.attribute("parent").map(ToString::to_string),
+        version: root.attribute("version").map(ToString::to_string),
+    };
+
+    let mut bindings = BTreeMap::new();
+    let mut mouse_bindings = BTreeMap::new();
+
+    for node in doc.descendants().filter(|n| n.has_tag_name("action")) {
+        let Some(binding) = parse_action(node) else {
+            continue;
+        };
+
+        let formatted_shortcuts: Vec<String> = binding
+            .shortcuts
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        bindings.insert(binding.action_id.clone(), formatted_shortcuts);
+
+        let mouse: Vec<String> = node
+            .children()
+            .filter(|n| n.has_tag_name("mouse-shortcut"))
+            .filter_map(|m| m.attribute("keystroke").map(ToString::to_string))
+            .collect();
+        if !mouse.is_empty() {
+            mouse_bindings.insert(binding.action_id, mouse);
+        }
+    }
+
+    Ok(KeymapDoc {
+        meta,
+        bindings,
+        mouse_bindings,
+    })
+}
+
+impl KeymapDoc {
+    pub fn to_toml(&self) -> Result<String, toml::ser::Error> {
+        toml::to_string_pretty(self)
+    }
+
+    pub fn from_toml(toml_str: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(toml_str)
+    }
+}
+
+impl Shortcut {
+    pub fn from_display(display: &str) -> Option<Self> {
+        let strokes: Vec<&str> = display.split(',').map(str::trim).collect();
+        match strokes.as_slice() {
+            [first] => Some(Shortcut::Single(Stroke::from_display(first)?)),
+            [first, second] => Some(Shortcut::Chord(
+                Stroke::from_display(first)?,
+                Stroke::from_display(second)?,
+            )),
+            _ => None,
+        }
+    }
+}
+
+fn escape_xml_attr(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+impl KeymapDoc {
+    pub fn to_xml(&self) -> Result<String, String> {
+        let mut attrs = Vec::new();
+        if let Some(version) = &self.meta.version {
+            attrs.push(format!(r#"version="{}""#, escape_xml_attr(version)));
+        }
+        attrs.push(format!(r#"name="{}""#, escape_xml_attr(&self.meta.name)));
+        if let Some(parent) = &self.meta.parent {
+            attrs.push(format!(r#"parent="{}""#, escape_xml_attr(parent)));
+        }
+
+        let mut lines = vec![format!("<keymap {}>", attrs.join(" "))];
+
+        // Collect all unique action IDs across keyboard and mouse bindings in sorted order
+        let mut all_ids: Vec<&String> = self
+            .bindings
+            .keys()
+            .chain(self.mouse_bindings.keys())
+            .collect();
+        all_ids.sort();
+        all_ids.dedup();
+
+        for id in all_ids {
+            let kbd = self.bindings.get(id).map(Vec::as_slice).unwrap_or(&[]);
+            let mouse = self.mouse_bindings.get(id).map(Vec::as_slice).unwrap_or(&[]);
+            let escaped_id = escape_xml_attr(id);
+
+            if kbd.is_empty() && mouse.is_empty() {
+                lines.push(format!(r#"  <action id="{escaped_id}" />"#));
+                continue;
+            }
+
+            lines.push(format!(r#"  <action id="{escaped_id}">"#));
+
+            for raw_shortcut in kbd {
+                let shortcut = Shortcut::from_display(raw_shortcut)
+                    .ok_or_else(|| format!("Invalid shortcut '{raw_shortcut}' for action '{id}'"))?;
+
+                match shortcut {
+                    Shortcut::Single(first) => {
+                        lines.push(format!(
+                            r#"    <keyboard-shortcut first-keystroke="{}" />"#,
+                            escape_xml_attr(&first.to_intellij())
+                        ));
+                    }
+                    Shortcut::Chord(first, second) => {
+                        lines.push(format!(
+                            r#"    <keyboard-shortcut first-keystroke="{}" second-keystroke="{}" />"#,
+                            escape_xml_attr(&first.to_intellij()),
+                            escape_xml_attr(&second.to_intellij())
+                        ));
+                    }
+                }
+            }
+
+            for mouse_stroke in mouse {
+                lines.push(format!(
+                    r#"    <mouse-shortcut keystroke="{}" />"#,
+                    escape_xml_attr(mouse_stroke)
+                ));
+            }
+
+            lines.push(String::from("  </action>"));
+        }
+
+        lines.push(String::from("</keymap>"));
+        Ok(lines.join("\n"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,5 +470,53 @@ MEH + LEFT ->  CustomMehAction";
             readable_action_id("com.kiwicom.flipcomma.FlipCommaAction"),
             "com - kiwicom - flipcomma - Flip comma action"
         );
+    }
+
+    #[test]
+    fn converts_xml_to_toml() {
+        let xml = r#"
+        <keymap version="1" name="intellij-jpace-c979" parent="$default">
+          <action id="CloseContent" />
+          <action id="EditorDeleteLine">
+            <keyboard-shortcut first-keystroke="ctrl Y" />
+          </action>
+          <action id="com.kiwicom.flipcomma.FlipCommaAction">
+            <keyboard-shortcut first-keystroke="ctrl L" second-keystroke="COMMA" />
+          </action>
+        </keymap>
+        "#;
+
+        let doc = parse_keymap_doc(xml).unwrap();
+        let toml_out = doc.to_toml().unwrap();
+        println!("{toml_out}");
+
+        let round_tripped = KeymapDoc::from_toml(&toml_out).unwrap();
+        assert_eq!(doc, round_tripped);
+    }
+
+    #[test]
+    fn lossless_xml_toml_xml_round_trip() {
+        let original_xml = r#"
+        <keymap version="1" name="intellij-jpace-c979" parent="$default">
+          <action id="CloseContent" />
+          <action id="EditorDeleteLine">
+            <keyboard-shortcut first-keystroke="ctrl Y" />
+          </action>
+          <action id="CustomHyprAction">
+            <keyboard-shortcut first-keystroke="ctrl alt shift meta F1" />
+          </action>
+          <action id="com.kiwicom.flipcomma.FlipCommaAction">
+            <keyboard-shortcut first-keystroke="ctrl L" second-keystroke="COMMA" />
+          </action>
+        </keymap>
+        "#;
+
+        let doc1 = parse_keymap_doc(original_xml).unwrap();
+        let toml_text = doc1.to_toml().unwrap();
+        let doc2 = KeymapDoc::from_toml(&toml_text).unwrap();
+        let regenerated_xml = doc2.to_xml().unwrap();
+        let doc3 = parse_keymap_doc(&regenerated_xml).unwrap();
+
+        assert_eq!(doc1, doc3);
     }
 }
