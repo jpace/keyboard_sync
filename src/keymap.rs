@@ -1,8 +1,8 @@
 use crate::stroke::Stroke;
 use roxmltree::{Document, Node};
-use std::fmt;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fmt;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Shortcut {
@@ -96,7 +96,14 @@ pub fn format_grouped(bindings: &[KeyBinding]) -> String {
 
         let lines: Vec<String> = entries
             .iter()
-            .map(|(second, action)| format!("  {:<width$}  ->  {}", second, readable_action_id(action), width = max_second))
+            .map(|(second, action)| {
+                format!(
+                    "  {:<width$}  ->  {}",
+                    second,
+                    readable_action_id(action),
+                    width = max_second
+                )
+            })
             .collect();
 
         sections.push(format!("{prefix}:\n{}", lines.join("\n")));
@@ -108,7 +115,14 @@ pub fn format_grouped(bindings: &[KeyBinding]) -> String {
 
         let lines: Vec<String> = singles
             .iter()
-            .map(|(key, action)| format!("{:<width$}  ->  {}", key, readable_action_id(action), width = max_single))
+            .map(|(key, action)| {
+                format!(
+                    "{:<width$}  ->  {}",
+                    key,
+                    readable_action_id(action),
+                    width = max_single
+                )
+            })
             .collect();
 
         sections.push(lines.join("\n"));
@@ -141,9 +155,19 @@ pub fn apply_options(
 
     if sort_by_key {
         bindings.sort_by(|a, b| {
-            let key_a = a.shortcuts.first().map(ToString::to_string).unwrap_or_default();
-            let key_b = b.shortcuts.first().map(ToString::to_string).unwrap_or_default();
-            key_a.cmp(&key_b).then_with(|| a.action_id.cmp(&b.action_id))
+            let key_a = a
+                .shortcuts
+                .first()
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            let key_b = b
+                .shortcuts
+                .first()
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            key_a
+                .cmp(&key_b)
+                .then_with(|| a.action_id.cmp(&b.action_id))
         });
     }
 
@@ -224,12 +248,29 @@ pub struct KeymapMeta {
     pub version: Option<String>,
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Default, Serialize, Deserialize)]
+pub struct UnboundSection {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<String>,
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub struct KeymapDoc {
     pub meta: KeymapMeta,
-    pub bindings: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub chords: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub singles: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "UnboundSection::is_empty")]
+    pub unbound: UnboundSection,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mouse_bindings: BTreeMap<String, Vec<String>>,
+}
+
+impl UnboundSection {
+    pub fn is_empty(&self) -> bool {
+        self.actions.is_empty()
+    }
 }
 
 pub fn parse_keymap_doc(xml: &str) -> Result<KeymapDoc, roxmltree::Error> {
@@ -242,20 +283,15 @@ pub fn parse_keymap_doc(xml: &str) -> Result<KeymapDoc, roxmltree::Error> {
         version: root.attribute("version").map(ToString::to_string),
     };
 
-    let mut bindings = BTreeMap::new();
-    let mut mouse_bindings = BTreeMap::new();
+    let mut chords: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut singles: BTreeMap<String, String> = BTreeMap::new();
+    let mut unbound_actions: Vec<String> = Vec::new();
+    let mut mouse_bindings: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for node in doc.descendants().filter(|n| n.has_tag_name("action")) {
         let Some(binding) = parse_action(node) else {
             continue;
         };
-
-        let formatted_shortcuts: Vec<String> = binding
-            .shortcuts
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        bindings.insert(binding.action_id.clone(), formatted_shortcuts);
 
         let mouse: Vec<String> = node
             .children()
@@ -263,25 +299,43 @@ pub fn parse_keymap_doc(xml: &str) -> Result<KeymapDoc, roxmltree::Error> {
             .filter_map(|m| m.attribute("keystroke").map(ToString::to_string))
             .collect();
         if !mouse.is_empty() {
-            mouse_bindings.insert(binding.action_id, mouse);
+            mouse_bindings.insert(binding.action_id.clone(), mouse);
+        }
+
+        if binding.shortcuts.is_empty() {
+            if mouse_bindings.get(&binding.action_id).is_none() {
+                unbound_actions.push(binding.action_id);
+            }
+            continue;
+        }
+
+        for shortcut in binding.shortcuts {
+            match shortcut {
+                Shortcut::Single(first) => {
+                    singles.insert(first.to_string(), binding.action_id.clone());
+                }
+                Shortcut::Chord(first, second) => {
+                    chords
+                        .entry(first.to_string())
+                        .or_default()
+                        .insert(second.to_string(), binding.action_id.clone());
+                }
+            }
         }
     }
 
+    unbound_actions.sort();
+    unbound_actions.dedup();
+
     Ok(KeymapDoc {
         meta,
-        bindings,
+        chords,
+        singles,
+        unbound: UnboundSection {
+            actions: unbound_actions,
+        },
         mouse_bindings,
     })
-}
-
-impl KeymapDoc {
-    pub fn to_toml(&self) -> Result<String, toml::ser::Error> {
-        toml::to_string_pretty(self)
-    }
-
-    pub fn from_toml(toml_str: &str) -> Result<Self, toml::de::Error> {
-        toml::from_str(toml_str)
-    }
 }
 
 impl Shortcut {
@@ -306,6 +360,14 @@ fn escape_xml_attr(s: &str) -> String {
 }
 
 impl KeymapDoc {
+    pub fn to_toml(&self) -> Result<String, toml::ser::Error> {
+        toml::to_string_pretty(self)
+    }
+
+    pub fn from_toml(toml_str: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(toml_str)
+    }
+
     pub fn to_xml(&self) -> Result<String, String> {
         let mut attrs = Vec::new();
         if let Some(version) = &self.meta.version {
@@ -316,33 +378,57 @@ impl KeymapDoc {
             attrs.push(format!(r#"parent="{}""#, escape_xml_attr(parent)));
         }
 
+        let mut actions: BTreeMap<String, Vec<Shortcut>> = BTreeMap::new();
+
+        for action_id in &self.unbound.actions {
+            actions.entry(action_id.clone()).or_default();
+        }
+
+        for (stroke_str, action_id) in &self.singles {
+            let stroke = Stroke::from_display(stroke_str)
+                .ok_or_else(|| format!("Invalid single stroke '{stroke_str}' for '{action_id}'"))?;
+            actions
+                .entry(action_id.clone())
+                .or_default()
+                .push(Shortcut::Single(stroke));
+        }
+
+        for (prefix_str, group) in &self.chords {
+            let first = Stroke::from_display(prefix_str)
+                .ok_or_else(|| format!("Invalid prefix stroke '{prefix_str}'"))?;
+            for (second_str, action_id) in group {
+                let second = Stroke::from_display(second_str).ok_or_else(|| {
+                    format!("Invalid second stroke '{second_str}' in prefix '{prefix_str}'")
+                })?;
+                actions
+                    .entry(action_id.clone())
+                    .or_default()
+                    .push(Shortcut::Chord(first.clone(), second));
+            }
+        }
+
+        for id in self.mouse_bindings.keys() {
+            actions.entry(id.clone()).or_default();
+        }
+
         let mut lines = vec![format!("<keymap {}>", attrs.join(" "))];
 
-        // Collect all unique action IDs across keyboard and mouse bindings in sorted order
-        let mut all_ids: Vec<&String> = self
-            .bindings
-            .keys()
-            .chain(self.mouse_bindings.keys())
-            .collect();
-        all_ids.sort();
-        all_ids.dedup();
-
-        for id in all_ids {
-            let kbd = self.bindings.get(id).map(Vec::as_slice).unwrap_or(&[]);
-            let mouse = self.mouse_bindings.get(id).map(Vec::as_slice).unwrap_or(&[]);
+        for (id, shortcuts) in &actions {
+            let mouse = self
+                .mouse_bindings
+                .get(id)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             let escaped_id = escape_xml_attr(id);
 
-            if kbd.is_empty() && mouse.is_empty() {
+            if shortcuts.is_empty() && mouse.is_empty() {
                 lines.push(format!(r#"  <action id="{escaped_id}" />"#));
                 continue;
             }
 
             lines.push(format!(r#"  <action id="{escaped_id}">"#));
 
-            for raw_shortcut in kbd {
-                let shortcut = Shortcut::from_display(raw_shortcut)
-                    .ok_or_else(|| format!("Invalid shortcut '{raw_shortcut}' for action '{id}'"))?;
-
+            for shortcut in shortcuts {
                 match shortcut {
                     Shortcut::Single(first) => {
                         lines.push(format!(
@@ -352,10 +438,10 @@ impl KeymapDoc {
                     }
                     Shortcut::Chord(first, second) => {
                         lines.push(format!(
-                            r#"    <keyboard-shortcut first-keystroke="{}" second-keystroke="{}" />"#,
-                            escape_xml_attr(&first.to_intellij()),
-                            escape_xml_attr(&second.to_intellij())
-                        ));
+                                r#"    <keyboard-shortcut first-keystroke="{}" second-keystroke="{}" />"#,
+                                escape_xml_attr(&first.to_intellij()),
+                                escape_xml_attr(&second.to_intellij())
+                            ));
                     }
                 }
             }
@@ -444,7 +530,9 @@ MEH + LEFT ->  CustomMehAction";
 
         println!("output:   {output}");
 
-        assert!(output.contains("Ctrl + Alt + Meta + l:\n  d  ->  Debug class\n  t  ->  Run class"));
+        assert!(
+            output.contains("Ctrl + Alt + Meta + l:\n  d  ->  Debug class\n  t  ->  Run class")
+        );
         assert!(output.contains("Ctrl + Y  ->  Editor delete line"));
     }
 
