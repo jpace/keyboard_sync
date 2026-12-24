@@ -41,6 +41,74 @@ impl Stroke {
     pub fn is_lcg(&self) -> bool {
         self.ctrl && !self.alt && !self.shift && self.meta
     }
+
+    pub fn from_display(display: &str) -> Option<Self> {
+        let parts: Vec<&str> = display.split('+').map(str::trim).filter(|s| !s.is_empty()).collect();
+        let (&key, mod_tokens) = parts.split_last()?;
+
+        let mut ctrl = false;
+        let mut alt = false;
+        let mut shift = false;
+        let mut meta = false;
+
+        for &token in mod_tokens {
+            match token.to_ascii_uppercase().as_str() {
+                "HYPR" => {
+                    ctrl = true;
+                    alt = true;
+                    shift = true;
+                    meta = true;
+                }
+                "MEH" => {
+                    ctrl = true;
+                    alt = true;
+                    shift = true;
+                }
+                "CTRL" | "C" => ctrl = true,
+                "ALT" | "A" => alt = true,
+                "SHIFT" | "S" => shift = true,
+                "META" | "SUPER" | "G" => meta = true,
+                _ => {
+                    // Handle compact combos like "CSG" or "CA"
+                    for ch in token.to_ascii_uppercase().chars() {
+                        match ch {
+                            'C' => ctrl = true,
+                            'S' => shift = true,
+                            'A' => alt = true,
+                            'G' | 'M' => meta = true,
+                            _ => return None,
+                        }
+                    }
+                }
+            }
+        }
+
+        Some(Self {
+            ctrl,
+            alt,
+            shift,
+            meta,
+            key: key.to_string(),
+        })
+    }
+
+    pub fn to_intellij(&self) -> String {
+        let mut parts = Vec::new();
+        if self.ctrl {
+            parts.push("ctrl");
+        }
+        if self.alt {
+            parts.push("alt");
+        }
+        if self.shift {
+            parts.push("shift");
+        }
+        if self.meta {
+            parts.push("meta");
+        }
+        parts.push(&self.key);
+        parts.join(" ")
+    }
 }
 
 impl fmt::Display for Stroke {
